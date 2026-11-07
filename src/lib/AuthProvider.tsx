@@ -14,6 +14,7 @@ interface Profile {
   default_style?: string | null
   weekly_digest?: boolean | null
   inbound_token?: string | null
+  welcomed_at?: string | null
 }
 
 interface AuthCtx {

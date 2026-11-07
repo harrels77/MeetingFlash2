@@ -41,6 +41,40 @@ export async function GET(req: NextRequest) {
   }
 
   if (data) {
+    // The welcome email used to live only on the insert branch below. It never
+    // ran: handle_new_user() creates the profile row the instant the auth user
+    // exists, so this early return always wins and the insert branch is dead
+    // for real signups. Confirmed 2026-11-06 by a full end-to-end signup —
+    // profile perfect, welcome email never sent, and that had been true since
+    // Phase 11.
+    //
+    // Claim-then-send: the UPDATE is conditional on welcomed_at still being
+    // null, so when AuthProvider fires two concurrent loadProfile calls (it
+    // does, by design — getSession and onAuthStateChange both call it) exactly
+    // one of them gets a row back and exactly one email goes out.
+    if (!data.welcomed_at) {
+      const { data: claimed } = await adminClient
+        .from('profiles')
+        .update({ welcomed_at: new Date().toISOString() })
+        .eq('id', user.id)
+        .is('welcomed_at', null)
+        .select('id')
+        .maybeSingle()
+
+      if (claimed) {
+        // Origin comes from the incoming request, not from NEXT_PUBLIC_APP_URL.
+        // That env var is unset locally, which made this a fetch of the bare
+        // path "/api/email/welcome" — not a valid URL server-side, so it threw
+        // and the .catch() swallowed it. Second silent reason the welcome
+        // email never arrived.
+        const origin = new URL(req.url).origin
+        fetch(`${origin}/api/email/welcome`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-internal-key': process.env.CRON_SECRET || '' },
+          body: JSON.stringify({ email: user.email, name: data.full_name || '' }),
+        }).catch(() => {})
+      }
+    }
     return NextResponse.json({ profile: data })
   }
 
@@ -56,6 +90,9 @@ export async function GET(req: NextRequest) {
       email: user.email,
       plan: 'free',
       uses_this_month: 0,
+      // Stamped here too so the welcome below isn't sent a second time by the
+      // not-yet-welcomed branch on the next read.
+      welcomed_at: new Date().toISOString(),
     })
     .select()
     .single()

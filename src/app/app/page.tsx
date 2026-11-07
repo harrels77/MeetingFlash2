@@ -422,6 +422,18 @@ export default function AppPage() {
       }
 
       setPack(data.pack)
+
+      // Burn the guest's single free pack ONLY once we actually have a pack.
+      // This used to sit after the finally block, outside the try, so it ran
+      // even when the flash failed: a first-time visitor hit by an API error
+      // got "Something went wrong" AND "Free pack used · Create account for
+      // 5 more" on the same screen, with no way to retry. Worst possible
+      // first impression, and it cost us the visitor.
+      if (!isLoggedIn) {
+        localStorage.setItem('mf_guest_used', 'true')
+        setGuestUsed(true)
+      }
+
       // Optimistically bump the project meta so the banner reflects the new
       // meeting on the next chained flash without a page reload. The file list
       // is intentionally NOT updated here since we don't have the new
@@ -470,12 +482,6 @@ export default function AppPage() {
       clearTimeout(timeoutId)
       clearInterval(interval)
       setLoading(false)
-    }
-
-    // Mark guest pack as used
-    if (!isLoggedIn) {
-      localStorage.setItem('mf_guest_used', 'true')
-      setGuestUsed(true)
     }
   }
 
